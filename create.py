@@ -128,9 +128,73 @@ class DrawApp:
 
         return label
 
+
+    def preprocess_mnist_like(self):
+        """
+        pil_img: PIL grayscale image, larger canvas, white digit on black background
+        returns: uint8 numpy array of shape (28, 28)
+        """
+        pil_img = self.image   
+        arr = np.array(pil_img, dtype=np.uint8)
+
+        # Find digit pixels
+        coords = np.argwhere(arr > 20)
+        if coords.size == 0:
+            return np.zeros((28, 28), dtype=np.uint8)
+
+        y_min, x_min = coords.min(axis=0)
+        y_max, x_max = coords.max(axis=0)
+
+        # Crop to bounding box
+        cropped = arr[y_min:y_max + 1, x_min:x_max + 1]
+
+        h, w = cropped.shape
+
+        # Resize so longest side becomes 20
+        target_inner = 20
+        if h > w:
+            new_h = target_inner
+            new_w = max(1, round(w * target_inner / h))
+        else:
+            new_w = target_inner
+            new_h = max(1, round(h * target_inner / w))
+
+        cropped_img = Image.fromarray(cropped, mode="L")
+        resized_img = cropped_img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+        resized = np.array(resized_img, dtype=np.uint8)
+
+        # Paste into 28x28 canvas
+        canvas = np.zeros((28, 28), dtype=np.uint8)
+        y_off = (28 - new_h) // 2
+        x_off = (28 - new_w) // 2
+        canvas[y_off:y_off + new_h, x_off:x_off + new_w] = resized
+
+        # Center using center of mass
+        coords = np.argwhere(canvas > 20)
+        if coords.size != 0:
+            y_mean, x_mean = coords.mean(axis=0)
+            shift_y = int(round(13.5 - y_mean))
+            shift_x = int(round(13.5 - x_mean))
+
+            shifted = np.zeros_like(canvas)
+
+            src_y0 = max(0, -shift_y)
+            src_y1 = min(28, 28 - shift_y)
+            dst_y0 = max(0, shift_y)
+            dst_y1 = min(28, 28 + shift_y)
+
+            src_x0 = max(0, -shift_x)
+            src_x1 = min(28, 28 - shift_x)
+            dst_x0 = max(0, shift_x)
+            dst_x1 = min(28, 28 + shift_x)
+
+            shifted[dst_y0:dst_y1, dst_x0:dst_x1] = canvas[src_y0:src_y1, src_x0:src_x1]
+            canvas = shifted
+
+        return canvas
+
     def preprocess_to_28x28(self):
-        img28 = self.image.resize((MNIST_SIZE, MNIST_SIZE), Image.Resampling.LANCZOS)
-        arr = np.array(img28, dtype=np.uint8)
+        arr = self.preprocess_mnist_like()
 
         # MNIST convention is white digit on black background.
         # This already matches that convention, so no inversion is applied.
